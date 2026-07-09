@@ -85,7 +85,11 @@ func (c *ClaudeProvider) ExtractStructured(stdout string) (any, string, bool, er
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		return nil, "", true, fmt.Errorf("schema mode: CLI envelope parse failed: %w", err)
 	}
-	if env.IsError {
+	// is_error with a complete structured_output = the model finished but the CLI
+	// flagged a tail-end failure (e.g. the session limit tripping AFTER the reply
+	// was produced). The payload is as valid as any other; reject is_error only
+	// when there is nothing to salvage.
+	if env.IsError && (len(env.StructuredOutput) == 0 || string(env.StructuredOutput) == "null") {
 		return nil, "", true, fmt.Errorf("schema mode: CLI reported is_error")
 	}
 	if len(env.StructuredOutput) == 0 || string(env.StructuredOutput) == "null" {

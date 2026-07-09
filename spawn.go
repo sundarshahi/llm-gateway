@@ -3,6 +3,7 @@ package llmgateway
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -27,6 +28,7 @@ var usageLimitMarkers = []string{
 	"usage limit",
 	"rate limit",
 	"hit your limit",
+	"session limit", // "You've hit your session limit · resets 6:10am (UTC)" — 5h-window cap
 	"reached your",
 	"quota",
 	"too many requests",
@@ -40,6 +42,23 @@ func isUsageLimit(s string) bool {
 		}
 	}
 	return false
+}
+
+// salvageableEnvelope reports whether a failed CLI's stdout is a completed
+// structured-output envelope worth keeping: a JSON object whose
+// "structured_output" is a non-null value. Plain-text output (Gemini, text
+// mode) and error envelopes without output never match.
+func salvageableEnvelope(stdout string) bool {
+	if len(stdout) == 0 || stdout[0] != '{' {
+		return false
+	}
+	var env struct {
+		StructuredOutput json.RawMessage `json:"structured_output"`
+	}
+	if json.Unmarshal([]byte(stdout), &env) != nil {
+		return false
+	}
+	return len(env.StructuredOutput) > 0 && string(env.StructuredOutput) != "null"
 }
 
 // runCLI acquires a concurrency slot, then spawns the provider's command. The
@@ -84,6 +103,15 @@ func (g *Gateway) spawn(ctx context.Context, p Provider, r SpawnRequest) (string
 	}
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
+			// SALVAGE: a usage limit can trip at the very END of a call — the model
+			// finished and the envelope carries a complete structured_output, but the
+			// CLI still exits non-zero with is_error. Discarding that output wastes
+			// the whole (expensive, completed) call and the retries that follow are
+			// guaranteed 429s. If stdout holds a completed structured envelope,
+			// return it as success; ExtractStructured validates it like any reply.
+			if o := strings.TrimSpace(out.String()); salvageableEnvelope(o) {
+				return o, nil
+			}
 			// The Claude/Gemini CLIs print fatal messages (e.g. "You've hit your
 			// weekly limit") to stdout, not stderr. Fall back to stdout so the real
 			// cause surfaces in logs and the HTTP error instead of "(no stderr)".
