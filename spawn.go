@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -115,7 +116,7 @@ func (g *Gateway) spawn(ctx context.Context, p Provider, r SpawnRequest) (string
 			// The Claude/Gemini CLIs print fatal messages (e.g. "You've hit your
 			// weekly limit") to stdout, not stderr. Fall back to stdout so the real
 			// cause surfaces in logs and the HTTP error instead of "(no stderr)".
-			detail := strings.TrimSpace(errb.String())
+			detail := errorLines(errb.String())
 			if detail == "" {
 				detail = strings.TrimSpace(out.String())
 			}
@@ -131,6 +132,26 @@ func (g *Gateway) spawn(ctx context.Context, p Provider, r SpawnRequest) (string
 		return "", fmt.Errorf("failed to spawn %s: %s (installed + on PATH + authenticated?)", inv.Cmd, err.Error())
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// errorLines reduces a failed CLI's stderr to its "ERROR:" lines when it has
+// any. The Codex CLI writes its whole session transcript to stderr, including
+// the prompt, so using stderr as-is would copy the prompt into logs and the HTTP
+// error, and a prompt that merely mentions "quota" would be misread as a usage
+// limit. Repeated lines are dropped (Codex prints some errors twice). Output
+// without "ERROR:" lines is returned trimmed but otherwise unchanged.
+func errorLines(stderr string) string {
+	var keep []string
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "ERROR:") && !slices.Contains(keep, line) {
+			keep = append(keep, line)
+		}
+	}
+	if len(keep) == 0 {
+		return strings.TrimSpace(stderr)
+	}
+	return strings.Join(keep, "\n")
 }
 
 func head(s string, n int) string {

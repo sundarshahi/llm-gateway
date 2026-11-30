@@ -39,7 +39,7 @@ codex login                 # choose "Sign in with ChatGPT"
 codex login status          # -> Logged in using ChatGPT
 ```
 
-On a headless server use `codex login --device-auth`, or copy `~/.codex/auth.json` from a logged-in machine (treat it like a password). An API key works too: `printenv OPENAI_API_KEY | codex login --with-api-key`.
+On a headless server use `codex login --device-auth`. Give each host its own login rather than copying `auth.json` between machines: ChatGPT sign-in tokens are refreshed in place, so two hosts sharing one copy can invalidate each other. An API key works too: `printenv OPENAI_API_KEY | codex login --with-api-key`.
 
 Then call it with `"model":"codex"`:
 
@@ -49,7 +49,7 @@ curl -s localhost:8787/v1/llm -H "Authorization: Bearer $TOKEN" \
 # {"model":"codex","ok":true,"text":"PONG"}
 ```
 
-Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `~/.codex/config.toml` (MCP servers, hooks) is not loaded. Like Claude, Codex's built-in tools (web search, connectors, shell, browser, image generation) are switched off unless the job sets `tools`; see `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
+Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. `LLM_DEFAULT_MODEL` and `LLM_MODEL_<STAGE>` apply to every provider, so if they name a Claude model, set `model_name` on codex jobs. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`: MCP servers, hooks) is not loaded. Codex's built-in tools (web search, connectors, shell, browser, image generation) are always switched off. Codex has no per-tool allow-list, so a codex job that sets `tools` is rejected rather than given every tool. See `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
 
 ---
 
@@ -132,7 +132,7 @@ Auth: send `Authorization: Bearer <LLM_AUTH_TOKEN>` (or `X-LLM-Token`) on everyt
 | `samples` | int | `>1` → self-consistency voting. |
 | `max_thinking_tokens` | int | Cap extended thinking for this call. |
 | `model_name` | string | Specific model id (overrides defaults). |
-| `tools` | string/array | Tool allow-list (default: none → pure, fast LLM call). |
+| `tools` | string/array | Tool allow-list (default: none → pure, fast LLM call). Not supported by `codex`. |
 | `skip` / `echo` | bool / any | Short-circuit: return `echo` as data (pipeline plumbing). |
 
 ---
@@ -187,7 +187,7 @@ See [`examples/seohooks`](examples/seohooks) for a real `PostProcess` hook and [
 | `LLM_CACHE_DIR` | *(off)* | Enable the on-disk response cache. |
 | `LLM_DEFAULT_MODEL` | *(CLI default)* | Fallback model id. |
 | `LLM_CODEX_SANDBOX` | `read-only` | Codex `--sandbox` policy (`read-only`, `workspace-write`, `danger-full-access`). |
-| `LLM_CODEX_USER_CONFIG` | *(off)* | `1` loads `~/.codex/config.toml` instead of passing `--ignore-user-config`. |
+| `LLM_CODEX_USER_CONFIG` | *(off)* | `1` loads `$CODEX_HOME/config.toml` instead of passing `--ignore-user-config`. |
 | `LLM_MODEL_<STAGE>` · `LLM_VOTE_<STAGE>` · `LLM_THINK_<STAGE>` / `LLM_THINK_DEFAULT` | — | Per-stage tuning by `prompt_name`. |
 
 ---

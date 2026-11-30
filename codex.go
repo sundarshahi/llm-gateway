@@ -1,5 +1,7 @@
 package llmgateway
 
+import "fmt"
+
 // CodexOptions configures the OpenAI Codex CLI provider.
 type CodexOptions struct {
 	// Binary is the CLI name/path. Default "codex".
@@ -7,7 +9,8 @@ type CodexOptions struct {
 	// Sandbox is the policy for any shell command the agent decides to run.
 	// Default "read-only": a gateway call should never modify the host.
 	Sandbox string
-	// UseUserConfig loads $CODEX_HOME/config.toml (MCP servers, profiles, hooks).
+	// UseUserConfig loads $CODEX_HOME/config.toml (MCP servers, profiles, hooks;
+	// CODEX_HOME defaults to ~/.codex).
 	// Off by default so every call is a pure, reproducible LLM call; auth is read
 	// from CODEX_HOME either way.
 	UseUserConfig bool
@@ -31,8 +34,10 @@ type CodexProvider struct{ opt CodexOptions }
 // search, connectors, shell, browser, image generation). They are passed with
 // "-c" rather than "--disable" because "-c" ignores feature names an older or
 // newer CLI does not know, while "--disable" fails the whole call. Values are
-// unquoted on purpose: Codex falls back to a literal string when a value is not
-// valid TOML, which avoids quoting through the Windows npm shim.
+// unquoted on purpose: "codex exec --help" documents that a value which is not
+// valid TOML is used as a literal string, which avoids quoting through the
+// Windows npm shim. Verified against codex-cli 0.172.0: with these overrides the
+// agent reports no web access and no shell tool.
 var codexNoTools = []string{
 	"web_search=disabled",
 	"features.apps=false",
@@ -70,12 +75,16 @@ func (c *CodexProvider) Invocation(r SpawnRequest) (Invocation, error) {
 	if !c.opt.UseUserConfig {
 		args = append(args, "--ignore-user-config")
 	}
-	// Like the Claude provider, default to NO tools so each call is a pure, fast
-	// LLM call. A Job that sets "tools" keeps Codex's built-in tools enabled.
-	if toolsStr(r.Tools) == "" {
-		for _, kv := range codexNoTools {
-			args = append(args, "-c", kv)
-		}
+	// Every call is a pure LLM call with Codex's built-in tools switched off.
+	// Codex has no per-tool allow-list like Claude's --tools, so a Job's "tools"
+	// cannot be honoured selectively; enabling them all would also enable the
+	// shell, which the read-only sandbox still lets read files such as
+	// $CODEX_HOME/auth.json. Reject instead of silently widening access.
+	if ts := toolsStr(r.Tools); ts != "" {
+		return Invocation{}, fmt.Errorf("codex provider does not support tools (got %q)", ts)
+	}
+	for _, kv := range codexNoTools {
+		args = append(args, "-c", kv)
 	}
 	if r.ModelName != "" {
 		args = append(args, "--model", r.ModelName)
