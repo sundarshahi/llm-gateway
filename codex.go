@@ -1,6 +1,9 @@
 package llmgateway
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // CodexOptions configures the OpenAI Codex CLI provider.
 type CodexOptions struct {
@@ -30,8 +33,8 @@ type CodexOptions struct {
 // subprocess model here does not carry, so SupportsSchema is false.
 type CodexProvider struct{ opt CodexOptions }
 
-// codexNoTools are config overrides that switch off Codex's built-in tools (web
-// search, connectors, shell, browser, image generation). They are passed with
+// codexNoTools are config overrides that switch off Codex's built-in tools
+// (connectors, shell, browser, image generation). They are passed with
 // "-c" rather than "--disable" because "-c" ignores feature names an older or
 // newer CLI does not know, while "--disable" fails the whole call. Values are
 // unquoted on purpose: "codex exec --help" documents that a value which is not
@@ -39,7 +42,6 @@ type CodexProvider struct{ opt CodexOptions }
 // Windows npm shim. Verified against codex-cli 0.172.0: with these overrides the
 // agent reports no web access and no shell tool.
 var codexNoTools = []string{
-	"web_search=disabled",
 	"features.apps=false",
 	"features.shell_tool=false",
 	"features.unified_exec=false",
@@ -75,18 +77,27 @@ func (c *CodexProvider) Invocation(r SpawnRequest) (Invocation, error) {
 	if !c.opt.UseUserConfig {
 		args = append(args, "--ignore-user-config")
 	}
-	// Every call is a pure LLM call with Codex's built-in tools switched off.
-	// Codex has no per-tool allow-list like Claude's --tools, so a Job's "tools"
-	// cannot be honoured selectively; enabling them all would also enable the
-	// shell, which the read-only sandbox still lets read files such as
-	// $CODEX_HOME/auth.json. Reject instead of silently widening access.
+	// Every call runs with Codex's built-in tools switched off. The one exception
+	// is web search, which covers a job's WebSearch/WebFetch, so the same job runs
+	// on Claude or Codex unchanged. Any other tool would need the shell, which the
+	// read-only sandbox still lets read files such as $CODEX_HOME/auth.json, so
+	// such a job is rejected instead of silently widening access.
+	web := "disabled"
 	if ts := toolsStr(r.Tools); ts != "" {
-		return Invocation{}, fmt.Errorf("codex provider does not support tools (got %q)", ts)
+		for _, t := range strings.Split(ts, ",") {
+			if t = strings.TrimSpace(t); t != "WebSearch" && t != "WebFetch" {
+				return Invocation{}, fmt.Errorf("codex provider supports only WebSearch/WebFetch tools (got %q)", ts)
+			}
+		}
+		web = "live"
 	}
+	args = append(args, "-c", "web_search="+web)
 	for _, kv := range codexNoTools {
 		args = append(args, "-c", kv)
 	}
-	if r.ModelName != "" {
+	// A Claude model name (from a job written for Claude, or LLM_MODEL_<STAGE> /
+	// LLM_DEFAULT_MODEL) means nothing to Codex: use the CLI's default instead.
+	if r.ModelName != "" && !isClaudeModel(r.ModelName) {
 		args = append(args, "--model", r.ModelName)
 	}
 	args = append(args, "-") // read the prompt from stdin
@@ -96,6 +107,18 @@ func (c *CodexProvider) Invocation(r SpawnRequest) (Invocation, error) {
 		payload = r.System + "\n\n---\n\n" + r.Prompt
 	}
 	return Invocation{Cmd: c.opt.Binary, Args: args, Stdin: payload}, nil
+}
+
+// isClaudeModel reports a Claude CLI alias (opus, sonnet, haiku, opusplan,
+// sonnet[1m]) or a claude-* id.
+func isClaudeModel(m string) bool {
+	m = strings.ToLower(m)
+	for _, p := range []string{"claude", "opus", "sonnet", "haiku"} {
+		if strings.HasPrefix(m, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // ExtractStructured is never reached (SupportsSchema is false) but satisfies the

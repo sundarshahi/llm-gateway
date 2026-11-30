@@ -49,7 +49,7 @@ curl -s localhost:8787/v1/llm -H "Authorization: Bearer $TOKEN" \
 # {"model":"codex","ok":true,"text":"PONG"}
 ```
 
-Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. `LLM_DEFAULT_MODEL` and `LLM_MODEL_<STAGE>` apply to every provider, so if they name a Claude model, set `model_name` on codex jobs. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`: MCP servers, hooks) is not loaded. Codex's built-in tools (web search, connectors, shell, browser, image generation) are always switched off. Codex has no per-tool allow-list, so a codex job that sets `tools` is rejected rather than given every tool. See `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
+Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. Claude model names (`opus`, `sonnet`, `haiku`, `claude-*`), whether set on the job or by `LLM_DEFAULT_MODEL` / `LLM_MODEL_<STAGE>`, are ignored on codex jobs, which then use the CLI's default model. Any other `model_name` is passed to `--model`. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`: MCP servers, hooks) is not loaded. Codex's built-in tools (connectors, shell, browser, image generation) are always switched off. `tools` containing only `WebSearch` / `WebFetch` turns on Codex's live web search, so a research job written for Claude runs on codex unchanged. Any other tool would need the shell, so such a codex job is rejected. See `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
 
 ---
 
@@ -132,7 +132,7 @@ Auth: send `Authorization: Bearer <LLM_AUTH_TOKEN>` (or `X-LLM-Token`) on everyt
 | `samples` | int | `>1` → self-consistency voting. |
 | `max_thinking_tokens` | int | Cap extended thinking for this call. |
 | `model_name` | string | Specific model id (overrides defaults). |
-| `tools` | string/array | Tool allow-list (default: none → pure, fast LLM call). Not supported by `codex`. |
+| `tools` | string/array | Tool allow-list (default: none → pure, fast LLM call). `codex` accepts only `WebSearch` / `WebFetch` (→ its web search). |
 | `skip` / `echo` | bool / any | Short-circuit: return `echo` as data (pipeline plumbing). |
 
 ---
