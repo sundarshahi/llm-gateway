@@ -2,11 +2,11 @@
 
 **Run Claude on your own server — authenticated by your Claude subscription, no API key required.**
 
-`llm-gateway` turns the [Claude Code](https://claude.com/claude-code) CLI (and optionally the Gemini CLI) into a small, fast HTTP service you self-host. Point any app — n8n, a Worker, a Python script, another Go service — at one endpoint and get cached, retried, schema-validated JSON back.
+`llm-gateway` turns the [Claude Code](https://claude.com/claude-code) CLI (and optionally the Gemini CLI or the OpenAI Codex CLI) into a small, fast HTTP service you self-host. Point any app — n8n, a Worker, a Python script, another Go service — at one endpoint and get cached, retried, schema-validated JSON back.
 
 Because it drives the Claude Code CLI, it authenticates with a **Claude subscription OAuth token** (`CLAUDE_CODE_OAUTH_TOKEN`) — so you can run it on a server **without an Anthropic API key and without per-token API billing**. An API key works too if you prefer pay-as-you-go.
 
-> ⚠️ Runtime dependency: the `claude` (and `gemini`) CLI must be installed, on `PATH`, and authenticated on the host. This is a CLI-orchestration service, not a hosted API SDK.
+> ⚠️ Runtime dependency: the `claude` (and `gemini` / `codex`) CLI must be installed, on `PATH`, and authenticated on the host. This is a CLI-orchestration service, not a hosted API SDK.
 
 ---
 
@@ -28,6 +28,28 @@ claude setup-token        # prints a long-lived OAuth token
 ```
 
 Put it on the server as `CLAUDE_CODE_OAUTH_TOKEN`. That's it — Claude now runs on your subscription, no API key involved.
+
+### Use a ChatGPT subscription via Codex (optional)
+
+The `codex` provider drives the [OpenAI Codex CLI](https://github.com/openai/codex) headless (`codex exec`). It uses whatever the CLI is logged in with, so a ChatGPT Plus/Pro subscription works without an OpenAI API key:
+
+```bash
+npm install -g @openai/codex
+codex login                 # choose "Sign in with ChatGPT"
+codex login status          # -> Logged in using ChatGPT
+```
+
+On a headless server use `codex login --device-auth`, or copy `~/.codex/auth.json` from a logged-in machine (treat it like a password). An API key works too: `printenv OPENAI_API_KEY | codex login --with-api-key`.
+
+Then call it with `"model":"codex"`:
+
+```bash
+curl -s localhost:8787/v1/llm -H "Authorization: Bearer $TOKEN" \
+  -d '{"model":"codex","prompt":"Reply with exactly: PONG"}'
+# {"model":"codex","ok":true,"text":"PONG"}
+```
+
+Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `~/.codex/config.toml` (MCP servers, hooks) is not loaded. Like Claude, Codex's built-in tools (web search, connectors, shell, browser, image generation) are switched off unless the job sets `tools`; see `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
 
 ---
 
@@ -100,7 +122,7 @@ Auth: send `Authorization: Bearer <LLM_AUTH_TOKEN>` (or `X-LLM-Token`) on everyt
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `model` | string | Provider: `"claude"` or `"gemini"`. |
+| `model` | string | Provider: `"claude"`, `"gemini"` or `"codex"`. |
 | `prompt` | string | User prompt. |
 | `input` | any | Replaces `prompt`: a string is used as-is, anything else is JSON-encoded. |
 | `system` | string | System prompt (ignored when `prompt_name` resolves one). |
@@ -121,7 +143,7 @@ Auth: send `Authorization: Bearer <LLM_AUTH_TOKEN>` (or `X-LLM-Token`) on everyt
 cfg := llmgateway.Config{
     MaxConcurrency: 4,
     Cache:          llmgateway.NewMemoryCache(),
-    // Providers default to Claude + Gemini.
+    // Providers default to Claude + Gemini + Codex.
 }
 gw, _ := llmgateway.New(cfg)
 
@@ -139,7 +161,7 @@ The core carries **no** application logic. Everything app-specific is injected o
 
 | Seam | Interface | Default |
 |------|-----------|---------|
-| Providers | `Provider` | Claude + Gemini |
+| Providers | `Provider` | Claude + Gemini + Codex |
 | Where prompts/schemas live | `PromptStore` | `FilePromptStore` (optional learned-rules addendum) |
 | Per-stage model/votes/thinking | `Tuner` | `EnvTuner` |
 | Response cache | `Cache` | none (set `FileCache` / `MemoryCache`) |
@@ -164,6 +186,8 @@ See [`examples/seohooks`](examples/seohooks) for a real `PostProcess` hook and [
 | `LLM_RETRIES` | `2` | Extra attempts on transient error / invalid JSON. |
 | `LLM_CACHE_DIR` | *(off)* | Enable the on-disk response cache. |
 | `LLM_DEFAULT_MODEL` | *(CLI default)* | Fallback model id. |
+| `LLM_CODEX_SANDBOX` | `read-only` | Codex `--sandbox` policy (`read-only`, `workspace-write`, `danger-full-access`). |
+| `LLM_CODEX_USER_CONFIG` | *(off)* | `1` loads `~/.codex/config.toml` instead of passing `--ignore-user-config`. |
 | `LLM_MODEL_<STAGE>` · `LLM_VOTE_<STAGE>` · `LLM_THINK_<STAGE>` / `LLM_THINK_DEFAULT` | — | Per-stage tuning by `prompt_name`. |
 
 ---

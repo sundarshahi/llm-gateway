@@ -19,7 +19,7 @@ type Config struct {
 	// never retried. <0 → 0.
 	Retries int
 
-	// Providers overrides the provider set. nil → DefaultProviders (claude+gemini).
+	// Providers overrides the provider set. nil → DefaultProviders (claude+gemini+codex).
 	Providers []Provider
 
 	// Prompts resolves prompt_name → system prompt + schema. nil → prompt_name is
@@ -70,7 +70,11 @@ func FromEnv() (Config, error) {
 		NoVarianceFlags: os.Getenv("LLM_NO_VARIANCE_FLAGS") == "1",
 		Bare:            os.Getenv("LLM_BARE") == "1",
 	})
-	cfg.Providers = []Provider{claude, NewGeminiProvider()}
+	codex := NewCodexProvider(CodexOptions{
+		Sandbox:       os.Getenv("LLM_CODEX_SANDBOX"),
+		UseUserConfig: os.Getenv("LLM_CODEX_USER_CONFIG") == "1",
+	})
+	cfg.Providers = []Provider{claude, NewGeminiProvider(), codex}
 	return cfg, nil
 }
 
