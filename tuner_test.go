@@ -1,7 +1,6 @@
 package llmgateway
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 )
@@ -80,26 +79,5 @@ func TestCompactJSON(t *testing.T) {
 	}
 	if got := compactJSON(nil); got != "" {
 		t.Fatalf("nil → %q", got)
-	}
-}
-
-func TestEnvTuner_ProviderPerStage(t *testing.T) {
-	t.Setenv("LLM_PROVIDER_WRITER", "codexfake")
-	claude, codex := newFake("claude", false, "from claude"), newFake("codexfake", false, "from codex")
-	g, err := New(Config{Providers: []Provider{claude, codex}, Prompts: staticPrompts{"writer": "w", "editor": "e"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	// The overridden stage runs on codex even though the job names claude.
-	if res := g.Run(ctx, Job{Model: "claude", PromptName: "writer", Prompt: "x"}); res.Text != "from codex" || res.Model != "codexfake" {
-		t.Errorf("writer: %+v", res)
-	}
-	// Other stages, and jobs with no prompt_name, keep the job's provider.
-	if res := g.Run(ctx, Job{Model: "claude", PromptName: "editor", Prompt: "x"}); res.Text != "from claude" {
-		t.Errorf("editor: %+v", res)
-	}
-	if res := g.Run(ctx, Job{Model: "claude", Prompt: "x"}); res.Text != "from claude" {
-		t.Errorf("no stage: %+v", res)
 	}
 }

@@ -188,7 +188,6 @@ See [`examples/seohooks`](examples/seohooks) for a real `PostProcess` hook and [
 | `LLM_DEFAULT_MODEL` | *(CLI default)* | Fallback model id. |
 | `LLM_CODEX_SANDBOX` | `read-only` | Codex `--sandbox` policy (`read-only`, `workspace-write`, `danger-full-access`). |
 | `LLM_CODEX_USER_CONFIG` | *(off)* | `1` loads `$CODEX_HOME/config.toml` instead of passing `--ignore-user-config`. |
-| `LLM_PROVIDER_<STAGE>` | — | Run that stage on another provider than the job names, e.g. `LLM_PROVIDER_WRITER=codex` while every other stage stays on `claude`. Overrides the job's `model`. |
 | `LLM_MODEL_<STAGE>` · `LLM_VOTE_<STAGE>` · `LLM_THINK_<STAGE>` / `LLM_THINK_DEFAULT` | — | Per-stage tuning by `prompt_name`. |
 
 ---

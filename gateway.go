@@ -84,11 +84,6 @@ func (g *Gateway) Run(ctx context.Context, j Job) Result {
 		}
 		return Result{OK: true, Status: 200, Model: model, Text: "", Data: j.Echo}
 	}
-	if pt, ok := g.cfg.Tuner.(ProviderTuner); ok {
-		if p := pt.Provider(j.PromptName); p != "" {
-			j.Model = p
-		}
-	}
 
 	r, res, ok := g.resolve(j)
 	if !ok {
