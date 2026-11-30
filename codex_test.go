@@ -20,7 +20,7 @@ func TestCodexInvocation_Defaults(t *testing.T) {
 		t.Errorf("cmd=%q", inv.Cmd)
 	}
 	want := []string{"exec", "--skip-git-repo-check", "--ephemeral", "--color", "never",
-		"--sandbox", "read-only", "--ignore-user-config"}
+		"--sandbox", "read-only", "--ignore-user-config", "-c", "web_search=disabled"}
 	for _, kv := range codexNoTools {
 		want = append(want, "-c", kv)
 	}
@@ -59,18 +59,47 @@ func TestCodexInvocation_ModelSystemAndOptions(t *testing.T) {
 	}
 }
 
-func TestCodexInvocation_RejectsTools(t *testing.T) {
+func TestCodexInvocation_Tools(t *testing.T) {
 	p := NewCodexProvider(CodexOptions{})
-	for _, tools := range []any{"web_search", []any{"web_search"}, []string{"Bash"}} {
+	// Anything beyond web search would need the shell: rejected.
+	for _, tools := range []any{"Bash", []any{"WebSearch", "Bash"}, []string{"Write"}} {
 		if _, err := p.Invocation(SpawnRequest{Prompt: "hi", Tools: tools}); err == nil {
-			t.Errorf("tools %v: expected an error, Codex must never re-enable its built-in tools", tools)
+			t.Errorf("tools %v: expected an error, Codex must never re-enable its shell", tools)
 		}
 	}
-	// Empty values mean "no tools" and are fine.
-	for _, tools := range []any{nil, "", []any{}} {
-		if _, err := p.Invocation(SpawnRequest{Prompt: "hi", Tools: tools}); err != nil {
-			t.Errorf("tools %#v: unexpected error %v", tools, err)
+	// WebSearch/WebFetch map to Codex's live web search; shell etc. stay off.
+	for _, tools := range []any{"WebSearch,WebFetch", "WebFetch", []any{"WebSearch"}} {
+		inv, err := p.Invocation(SpawnRequest{Prompt: "hi", Tools: tools})
+		if err != nil {
+			t.Fatalf("tools %v: %v", tools, err)
 		}
+		if !slices.Contains(inv.Args, "web_search=live") || slices.Contains(inv.Args, "web_search=disabled") {
+			t.Errorf("tools %v: web search not live: %v", tools, inv.Args)
+		}
+		if !slices.Contains(inv.Args, "features.shell_tool=false") {
+			t.Errorf("tools %v: shell not disabled: %v", tools, inv.Args)
+		}
+	}
+	// Empty values mean "no tools": web search off.
+	for _, tools := range []any{nil, "", []any{}} {
+		inv, err := p.Invocation(SpawnRequest{Prompt: "hi", Tools: tools})
+		if err != nil || !slices.Contains(inv.Args, "web_search=disabled") {
+			t.Errorf("tools %#v: err=%v args=%v", tools, err, inv.Args)
+		}
+	}
+}
+
+func TestCodexInvocation_IgnoresClaudeModelNames(t *testing.T) {
+	p := NewCodexProvider(CodexOptions{})
+	for _, m := range []string{"opus", "sonnet", "Haiku", "sonnet[1m]", "claude-sonnet-4-6", "claude-fixed"} {
+		inv, _ := p.Invocation(SpawnRequest{Prompt: "hi", ModelName: m})
+		if slices.Contains(inv.Args, "--model") {
+			t.Errorf("%q: Claude model passed to codex: %v", m, inv.Args)
+		}
+	}
+	inv, _ := p.Invocation(SpawnRequest{Prompt: "hi", ModelName: "gpt-5.5"})
+	if i := slices.Index(inv.Args, "--model"); i < 0 || inv.Args[i+1] != "gpt-5.5" {
+		t.Errorf("codex model dropped: %v", inv.Args)
 	}
 }
 
