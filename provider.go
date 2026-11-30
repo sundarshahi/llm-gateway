@@ -54,9 +54,9 @@ func (s providerSet) get(name string) (Provider, error) {
 	return p, nil
 }
 
-// DefaultProviders returns the built-in Claude + Gemini providers with default
+// DefaultProviders returns the built-in Claude, Gemini and Codex providers with default
 // settings. Callers wanting to tune Claude's flags should build ClaudeProvider
 // directly and pass a custom provider map via Config.
 func DefaultProviders() []Provider {
-	return []Provider{NewClaudeProvider(ClaudeOptions{}), NewGeminiProvider()}
+	return []Provider{NewClaudeProvider(ClaudeOptions{}), NewGeminiProvider(), NewCodexProvider(CodexOptions{})}
 }

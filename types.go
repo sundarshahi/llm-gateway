@@ -10,7 +10,7 @@ type Job struct {
 	// Echo is returned as the data field of a skipped job (passthrough plumbing).
 	Echo any `json:"echo"`
 
-	// Model selects the provider by name ("claude", "gemini", or a custom one).
+	// Model selects the provider by name ("claude", "gemini", "codex", or a custom one).
 	Model string `json:"model"`
 	// System is the system prompt. Ignored when PromptName resolves a stored prompt.
 	System string `json:"system"`
