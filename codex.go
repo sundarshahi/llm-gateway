@@ -17,6 +17,9 @@ type CodexOptions struct {
 	// Off by default so every call is a pure, reproducible LLM call; auth is read
 	// from CODEX_HOME either way.
 	UseUserConfig bool
+	// Home overrides CODEX_HOME for the CLI (auth, and where generated images
+	// are saved). Empty uses the CODEX_HOME environment variable, else ~/.codex.
+	Home string
 }
 
 // CodexProvider drives the OpenAI Codex CLI headless ("codex exec"). It
@@ -34,7 +37,8 @@ type CodexOptions struct {
 type CodexProvider struct{ opt CodexOptions }
 
 // codexNoTools are config overrides that switch off Codex's built-in tools
-// (connectors, shell, browser, image generation). They are passed with
+// (connectors, shell, browser, image generation). Image jobs turn image
+// generation back on; see ImageInvocation. They are passed with
 // "-c" rather than "--disable" because "-c" ignores feature names an older or
 // newer CLI does not know, while "--disable" fails the whole call. Values are
 // unquoted on purpose: "codex exec --help" documents that a value which is not

@@ -81,27 +81,7 @@ func (g *Gateway) spawn(ctx context.Context, p Provider, r SpawnRequest) (string
 	if err != nil {
 		return "", err
 	}
-
-	cctx, cancel := context.WithTimeout(ctx, g.cfg.Timeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(cctx, inv.Cmd, inv.Args...)
-	if len(inv.Env) > 0 {
-		cmd.Env = append(os.Environ(), inv.Env...)
-	}
-	cmd.Stdin = strings.NewReader(inv.Stdin)
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-
-	err = cmd.Run()
-	// Distinguish our per-spawn timeout from a parent cancellation (client gone).
-	if cctx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
-		return "", fmt.Errorf("%s timed out after %v: %w", inv.Cmd, g.cfg.Timeout, errCLITimeout)
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
+	out, errb, err := g.execInvocation(ctx, inv)
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			// SALVAGE: a usage limit can trip at the very END of a call — the model
@@ -129,9 +109,43 @@ func (g *Gateway) spawn(ctx context.Context, p Provider, r SpawnRequest) (string
 			}
 			return "", wrapped
 		}
-		return "", fmt.Errorf("failed to spawn %s: %s (installed + on PATH + authenticated?)", inv.Cmd, err.Error())
+		return "", err
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// execInvocation runs one subprocess under the per-spawn timeout and returns its
+// stdout and stderr. The error is an *exec.ExitError for a non-zero exit (output
+// is still returned), errCLITimeout for our own deadline, the parent context's
+// error when the caller went away, or a spawn failure.
+func (g *Gateway) execInvocation(ctx context.Context, inv Invocation) (stdout, stderr *bytes.Buffer, err error) {
+	cctx, cancel := context.WithTimeout(ctx, g.cfg.Timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(cctx, inv.Cmd, inv.Args...)
+	if len(inv.Env) > 0 {
+		cmd.Env = append(os.Environ(), inv.Env...)
+	}
+	cmd.Stdin = strings.NewReader(inv.Stdin)
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+
+	err = cmd.Run()
+	// Distinguish our per-spawn timeout from a parent cancellation (client gone).
+	if cctx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+		return &out, &errb, fmt.Errorf("%s timed out after %v: %w", inv.Cmd, g.cfg.Timeout, errCLITimeout)
+	}
+	if ctx.Err() != nil {
+		return &out, &errb, ctx.Err()
+	}
+	if err != nil {
+		if _, ok := err.(*exec.ExitError); ok {
+			return &out, &errb, err
+		}
+		return &out, &errb, fmt.Errorf("failed to spawn %s: %s (installed + on PATH + authenticated?)", inv.Cmd, err.Error())
+	}
+	return &out, &errb, nil
 }
 
 // errorLines reduces a failed CLI's stderr to its "ERROR:" lines when it has
