@@ -85,6 +85,10 @@ func (g *Gateway) Run(ctx context.Context, j Job) Result {
 		return Result{OK: true, Status: 200, Model: model, Text: "", Data: j.Echo}
 	}
 
+	if j.wantsImage() {
+		return g.runImage(ctx, j)
+	}
+
 	r, res, ok := g.resolve(j)
 	if !ok {
 		return res
@@ -163,23 +167,9 @@ func (g *Gateway) RunBatch(ctx context.Context, jobs []Job) []Result {
 
 // resolve prepares a Job into a runnable invocation, or returns a 400 Result.
 func (g *Gateway) resolve(j Job) (resolved, Result, bool) {
-	system := j.System
-	prompt := j.Prompt
-	if j.PromptName != "" {
-		if g.cfg.Prompts == nil {
-			return resolved{}, errResult(400, j.Model, "prompt_name set but no PromptStore configured"), false
-		}
-		p, err := g.cfg.Prompts.Prompt(j.PromptName)
-		if err != nil {
-			return resolved{}, errResult(400, j.Model, "prompt load failed: "+err.Error()), false
-		}
-		system = p
-	}
-	if j.Input != nil {
-		prompt = inputToString(j.Input)
-	}
-	if j.Model == "" || prompt == "" {
-		return resolved{}, errResult(400, j.Model, "require model + (prompt | input), optionally prompt_name"), false
+	system, prompt, res, ok := g.resolvePrompt(j)
+	if !ok {
+		return resolved{}, res, false
 	}
 	provider, err := g.providers.get(j.Model)
 	if err != nil {
@@ -232,6 +222,30 @@ func (g *Gateway) resolve(j Job) (resolved, Result, bool) {
 		r.cacheKey = cacheKey(j.Model, req)
 	}
 	return r, Result{}, true
+}
+
+// resolvePrompt works out a Job's system prompt (stored prompt_name wins) and
+// user prompt (input wins), or returns a 400 Result.
+func (g *Gateway) resolvePrompt(j Job) (system, prompt string, res Result, ok bool) {
+	system = j.System
+	prompt = j.Prompt
+	if j.PromptName != "" {
+		if g.cfg.Prompts == nil {
+			return "", "", errResult(400, j.Model, "prompt_name set but no PromptStore configured"), false
+		}
+		p, err := g.cfg.Prompts.Prompt(j.PromptName)
+		if err != nil {
+			return "", "", errResult(400, j.Model, "prompt load failed: "+err.Error()), false
+		}
+		system = p
+	}
+	if j.Input != nil {
+		prompt = inputToString(j.Input)
+	}
+	if j.Model == "" || prompt == "" {
+		return "", "", errResult(400, j.Model, "require model + (prompt | input), optionally prompt_name"), false
+	}
+	return system, prompt, Result{}, true
 }
 
 func (g *Gateway) resolveSamples(j Job) int {

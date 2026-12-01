@@ -38,17 +38,23 @@ type Job struct {
 	ModelName string `json:"model_name"`
 	// Tools is passed through to providers that accept a tool allow-list.
 	Tools any `json:"tools"`
+
+	// Image, when set (an object, or true for defaults), makes this an image
+	// generation job: the prompt describes the image and the reply carries it in
+	// Result.Images. Only providers implementing ImageProvider (codex) accept it.
+	Image *ImageRequest `json:"image"`
 }
 
 // Result is the outcome of a Job. Status is a suggested HTTP status for the HTTP
 // layer; library callers can ignore it and read OK/Error.
 type Result struct {
-	OK     bool   `json:"ok"`
-	Model  string `json:"model,omitempty"`
-	Text   string `json:"text,omitempty"`
-	Data   any    `json:"data,omitempty"`
-	Error  string `json:"error,omitempty"`
-	Status int    `json:"-"`
+	OK     bool    `json:"ok"`
+	Model  string  `json:"model,omitempty"`
+	Text   string  `json:"text,omitempty"`
+	Data   any     `json:"data,omitempty"`
+	Images []Image `json:"images,omitempty"`
+	Error  string  `json:"error,omitempty"`
+	Status int     `json:"-"`
 }
 
 // body renders the wire shape for the HTTP layer. Text is always present on a
@@ -66,6 +72,9 @@ func (r Result) body() map[string]any {
 	out["text"] = r.Text
 	if r.Data != nil {
 		out["data"] = r.Data
+	}
+	if len(r.Images) > 0 {
+		out["images"] = r.Images
 	}
 	return out
 }

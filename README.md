@@ -49,7 +49,30 @@ curl -s localhost:8787/v1/llm -H "Authorization: Bearer $TOKEN" \
 # {"model":"codex","ok":true,"text":"PONG"}
 ```
 
-Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. Claude model names (`opus`, `sonnet`, `haiku`, `claude-*`), whether set on the job or by `LLM_DEFAULT_MODEL` / `LLM_MODEL_<STAGE>`, are ignored on codex jobs, which then use the CLI's default model. Any other `model_name` is passed to `--model`. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`: MCP servers, hooks) is not loaded. Codex's built-in tools (connectors, shell, browser, image generation) are always switched off. `tools` containing only `WebSearch` / `WebFetch` turns on Codex's live web search, so a research job written for Claude runs on codex unchanged. Any other tool would need the shell, so such a codex job is rejected. See `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
+Notes: Codex has no native structured-output mode here, so `json` / `json_schema` requests are answered via JSON extraction from text (like Gemini), and `max_thinking_tokens` is not applied. Claude model names (`opus`, `sonnet`, `haiku`, `claude-*`), whether set on the job or by `LLM_DEFAULT_MODEL` / `LLM_MODEL_<STAGE>`, are ignored on codex jobs, which then use the CLI's default model. Any other `model_name` is passed to `--model`. Each call runs with `--sandbox read-only --ephemeral --ignore-user-config`, so the agent cannot modify the host and your `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`: MCP servers, hooks) is not loaded. Codex's built-in tools (connectors, shell, browser) are always switched off; image generation is switched on only for image jobs (below). `tools` containing only `WebSearch` / `WebFetch` turns on Codex's live web search, so a research job written for Claude runs on codex unchanged. Any other tool would need the shell, so such a codex job is rejected. See `LLM_CODEX_SANDBOX` / `LLM_CODEX_USER_CONFIG` below. The Docker image does not bundle the Codex CLI.
+
+### Generate images via Codex (optional)
+
+Add `"image"` to a codex job and the prompt becomes an image description. Codex's built-in image tool draws it on the same ChatGPT login, so no OpenAI API key is needed. The image comes back inline as base64:
+
+```bash
+curl -s localhost:8787/v1/llm -H "Authorization: Bearer $LLM_AUTH_TOKEN" -d '{
+  "model": "codex",
+  "prompt": "Blog header for an article about cloud phone systems for small businesses. Warm, modern.",
+  "image": {"aspect_ratio": "16:9"}
+}'
+# {"ok":true,"model":"codex","text":"<alt text>",
+#  "images":[{"mime":"image/png","width":1672,"height":941,"bytes":2063969,
+#             "base64":"iVBORw0...","alt":"<alt text>","revised_prompt":"Use case: ..."}]}
+```
+
+| `image` field | Default | Meaning |
+|---------------|---------|---------|
+| `aspect_ratio` | model picks | `W:H` (`16:9`, `1:1`, `2:3`, `1920x1080`...) or `square`, `landscape` (3:2), `portrait` (2:3), `wide` (16:9), `tall` (9:16). The long side may be at most 3x the short side. |
+| `transparent` | `false` | Isolated subject on a transparent background (RGBA PNG). |
+| `quality` | `high` | `high`: high reasoning effort, the model expands the prompt into a detailed art-direction spec, inspects the result and regenerates once if it finds a clear defect. `standard`: one pass, faster. |
+
+`"image": true` uses all defaults. `system` / `prompt_name` text is passed along as art direction. The model keeps every detail of the prompt and adds no text, logos or watermarks unless asked. Output sizes come from the model (seen: 1672x941 for 16:9, 1536x1024 for 3:2, 1254x1254 for 1:1), and a call takes about 40-120 s. Image jobs are never cached or voted, cannot be combined with `json` / `json_schema` / `tools`, and are rejected with 400 on providers other than codex. A usage limit returns 429. The gateway reads the file from `$CODEX_HOME/generated_images/<thread id>/` and deletes that folder after each call.
 
 ---
 
@@ -133,6 +156,7 @@ Auth: send `Authorization: Bearer <LLM_AUTH_TOKEN>` (or `X-LLM-Token`) on everyt
 | `max_thinking_tokens` | int | Cap extended thinking for this call. |
 | `model_name` | string | Specific model id (overrides defaults). |
 | `tools` | string/array | Tool allow-list (default: none → pure, fast LLM call). `codex` accepts only `WebSearch` / `WebFetch` (→ its web search). |
+| `image` | bool / object | Generate an image instead of text (codex only). See [Generate images via Codex](#generate-images-via-codex-optional). |
 | `skip` / `echo` | bool / any | Short-circuit: return `echo` as data (pipeline plumbing). |
 
 ---
